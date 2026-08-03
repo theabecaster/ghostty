@@ -160,6 +160,69 @@ struct NSPasteboardOpinionatedContentsTests {
         #expect(pasteboard.getOpinionatedStringContents() == "exam@ple.com")
     }
 
+    // MARK: - Rich Text Staged in a File
+
+    /// Builds an item mimicking rich text copied through the pasteboard (Photos
+    /// Live Text, Universal Clipboard): the text itself, a flat RTFD rendering of
+    /// it, and a file URL pointing at where macOS wrote that RTFD.
+    private func richTextItem(
+        _ string: String,
+        stagedAt urlString: String,
+        richTextType: NSPasteboard.PasteboardType = .rtfd
+    ) -> NSPasteboardItem {
+        let item = NSPasteboardItem()
+        item.setString(string, forType: .string)
+        item.setData(Data([0x72, 0x74, 0x66, 0x64]), forType: richTextType)
+        item.setString(urlString, forType: .fileURL)
+        return item
+    }
+
+    /// The RTFD backing a rich text copy is scratch storage, not a file the user
+    /// picked, so the text wins over the path to it.
+    @Test func testRichTextPrefersStringOverStagedFileURL() {
+        let pasteboard = makePasteboard()
+        pasteboard.writeObjects([
+            richTextItem(
+                "recognized text",
+                stagedAt: "file:///Users/test/Library/Group%20Containers/group.com.apple.coreservices.useractivityd/shared-pasteboard/items/1/a.rtfd"
+            ),
+        ])
+
+        #expect(pasteboard.getOpinionatedStringContents() == "recognized text")
+    }
+
+    /// Rich text carried as RTF rather than flat RTFD behaves the same.
+    @Test func testRTFRichTextPrefersStringOverStagedFileURL() {
+        let pasteboard = makePasteboard()
+        pasteboard.writeObjects([
+            richTextItem("styled text", stagedAt: "file:///tmp/a.rtf", richTextType: .rtf),
+        ])
+
+        #expect(pasteboard.getOpinionatedStringContents() == "styled text")
+    }
+
+    /// Rich text with no string to fall back on still yields the file path.
+    @Test func testRichTextWithoutStringUsesFileURL() {
+        let pasteboard = makePasteboard()
+        let item = NSPasteboardItem()
+        item.setData(Data([0x72, 0x74, 0x66, 0x64]), forType: .rtfd)
+        item.setString("file:///Users/test/document.rtfd", forType: .fileURL)
+        pasteboard.writeObjects([item])
+
+        #expect(pasteboard.getOpinionatedStringContents() == "/Users/test/document.rtfd")
+    }
+
+    /// A copied file sitting next to a rich text copy keeps its path.
+    @Test func testMixedRichTextAndFileURLItems() {
+        let pasteboard = makePasteboard()
+        pasteboard.writeObjects([
+            richTextItem("recognized text", stagedAt: "file:///tmp/a.rtfd"),
+            fileURLItem("file:///Users/test/b.txt"),
+        ])
+
+        #expect(pasteboard.getOpinionatedStringContents() == "recognized text /Users/test/b.txt")
+    }
+
     // MARK: - Remote File Promises
 
     /// Builds an item mimicking a remote-file drag (e.g. Panic Transmit/Nova):
